@@ -216,7 +216,7 @@ function mostraRisultati() {
   const { risultati } = ultimo;
   const interventi = risultati.filter(r => r.tipo === 'dose' || r.tipo === 'acqua');
   const noBagno = risultati.some(r => r.noBagno);
-  let h = '<h2>Risultato</h2>';
+  let h = `<h2>Risultato</h2>${ultimo.id ? '<p class="aiuto">Misura salvata nello storico.</p>' : ''}`;
   if (noBagno) h += '<div class="nota"><strong class="stato alto">Niente bagno: cloro libero oltre 5.</strong></div>';
   if (interventi.length) h += `<div class="nota"><strong>Correggi una cosa alla volta.</strong> Aggiungi la dose indicata, fai circolare l’acqua e rimisura prima di continuare${interventi.length > 1 ? ' o di passare al valore successivo' : ''}.</div>`;
   h += risultati.map(r => schedaRisultato(r, r === interventi[0])).join('');
@@ -226,9 +226,27 @@ function mostraRisultati() {
     <li>Versa i prodotti nell’acqua, mai l’acqua sui prodotti.</li>
     <li>Usa guanti e occhiali.</li>
     <li>Nessuno in vasca durante il trattamento.</li></ul></div>`;
-  h += '<div class="riga-bottoni"><button class="primario" id="salva-calcolo">Salva nello storico</button></div>';
+  h += `<div class="riga-bottoni"><button class="primario" id="salva-calcolo">${ultimo.id ? 'Registra prodotti e note' : 'Salva nello storico'}</button></div>`;
   $('#risultati').innerHTML = h;
-  $('#salva-calcolo').onclick = () => apriMisura({ data: adesso(), volume: ultimo.volume, misure: ultimo.misure, prodotti: {}, note: '' }, consigli(risultati));
+  $('#salva-calcolo').onclick = () => apriMisura(storico.find(v => v.id === ultimo.id) || { data: adesso(), volume: ultimo.volume, misure: ultimo.misure, prodotti: {}, note: '' }, consigli(risultati));
+}
+// «Calcola» salva la misura. Per non creare doppioni aggiorna l'ultima salvata se
+// i valori sono gli stessi nello stesso giorno, o se è una correzione entro 10
+// minuti e non sono ancora stati registrati prodotti o note.
+function salvaCalcolo(volume, misure) {
+  const auto = leggi('ultimoCalcolo', {}, oggetto);
+  const prec = storico.find(v => v.id === auto.id);
+  const valori = m => JSON.stringify(MISURE.map(k => m[k] ?? null));
+  if (prec) {
+    if (prec.volume === volume && valori(prec.misure) === valori(misure) && prec.data.slice(0, 10) === adesso().slice(0, 10)) return prec.id;
+    const correzione = Math.abs(Date.now() - auto.quando) < 10 * 60000 && !Object.keys(prec.prodotti).length && !prec.note;
+    if (correzione) return salvaStorico(storico.map(v => v === prec ? { ...v, volume, misure } : v)) ? prec.id : null;
+  }
+  const voce = { id: nuovoId(), data: adesso(), volume, misure, prodotti: {}, note: '' };
+  if (!salvaStorico([voce, ...storico])) return null;
+  scrivi('ultimoCalcolo', { id: voce.id, quando: Date.now() });
+  navigator.storage?.persist?.().catch(() => {});
+  return voce.id;
 }
 function consigli(risultati) {
   const c = {};
@@ -256,7 +274,7 @@ $('#form-calcolo').addEventListener('submit', e => {
   const l = leggiMisure('c-');
   if (!l) return;
   if (!Object.keys(l.misure).length) { avvisa('Inserisci almeno un valore misurato.'); $('#c-alcalinita').focus(); return; }
-  ultimo = { ...l, risultati: Calc.calcola(l.misure, l.volume, parametri, impianto) };
+  ultimo = { ...l, risultati: Calc.calcola(l.misure, l.volume, parametri, impianto), id: salvaCalcolo(l.volume, l.misure) };
   mostraRisultati();
   $('#risultati').focus({ preventScroll: true });
   $('#risultati').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -290,7 +308,7 @@ function mostraStorico() {
       ${prodotti ? `<p><strong>Aggiunto:</strong> ${prodotti}</p>` : ''}
       ${v.note ? `<p>${esc(v.note)}</p>` : ''}
       <div class="riga-bottoni"><button data-modifica="${esc(v.id)}">Modifica</button><button class="pericolo" data-elimina="${esc(v.id)}">Elimina</button></div></article>`;
-  }).join('') : '<p class="aiuto">Nessuna misura salvata. Fai un calcolo e tocca «Salva nello storico», oppure aggiungine una qui.</p>';
+  }).join('') : '<p class="aiuto">Nessuna misura salvata. Ogni calcolo viene salvato qui; puoi anche aggiungere una misura a mano.</p>';
 }
 $('#lista').addEventListener('click', async e => {
   const { modifica, elimina } = e.target.dataset;
