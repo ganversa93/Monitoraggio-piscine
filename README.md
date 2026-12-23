@@ -10,6 +10,6 @@ Dosi piscina: app statica per calcolare le dosi di una piscina al sale. Nessuna 
 
 **Test:** `node tests.js`, oppure apri `tests.html` nel browser.
 
-**Pubblicazione:** su GitHub, Settings → Pages → Deploy from a branch → scegli il branch e la cartella `/ (root)`. Se aggiungi un file all'app, inseriscilo anche nell'elenco di `sw.js`.
+**Pubblicazione:** su GitHub, Settings → Pages → Deploy from a branch → scegli il branch e la cartella `/ (root)`. Se aggiungi un file all'app, inseriscilo anche nell'elenco di `sw.js`. Chi ha già l'app vede «Nuova versione disponibile» e aggiorna con un tocco: non serve cambiare numeri di versione.
 
 I dati restano nel `localStorage` del dispositivo: per spostarli usa Esporta / Importa.

@@ -606,4 +606,56 @@ $('nav').onclick = e => { if (e.target.dataset.vista) vai(e.target.dataset.vista
 let invito;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); invito = e; $('#installa').hidden = false; });
 $('#installa').onclick = () => { invito.prompt(); $('#installa').hidden = true; };
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ── Nuova versione ───────────────────────────────────────
+   Come in Enoscrigno: controllo all'apertura, quando l'app torna in
+   primo piano e ogni 20 minuti. Il confronto dei file è in sw.js. */
+let versionePronta = false, controlloInCorso = false, ultimoControllo = 0;
+
+function chiediAlSw(sw, messaggio) {
+  return new Promise(fine => {
+    const c = new MessageChannel();
+    c.port1.onmessage = e => fine(e.data);
+    setTimeout(() => fine(false), 30000);
+    sw.postMessage(messaggio, [c.port2]);
+  });
+}
+async function cercaVersione() {
+  if (versionePronta) { $('#nuova-versione').hidden = false; return; }
+  if (controlloInCorso || !navigator.onLine || Date.now() - ultimoControllo < 30000) return;
+  controlloInCorso = true;
+  ultimoControllo = Date.now();
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.update();
+    // Se è cambiato anche sw.js, il confronto spetta a quello nuovo (elenco file aggiornato).
+    const nuovo = reg.installing || reg.waiting;
+    if (nuovo) await new Promise(ok => {
+      const fatto = () => { if (['activated', 'redundant'].includes(nuovo.state)) ok(); };
+      nuovo.addEventListener('statechange', fatto);
+      fatto();
+    });
+    versionePronta = await chiediAlSw(reg.active, 'controlla');
+    $('#nuova-versione').hidden = !versionePronta;
+  } catch { /* senza rete: si riprova più tardi */ }
+  controlloInCorso = false;
+}
+$('#piu-tardi').onclick = () => { $('#nuova-versione').hidden = true; };
+$('#aggiorna-ora').onclick = async () => {
+  const b = $('#aggiorna-ora');
+  b.disabled = true;
+  const reg = await navigator.serviceWorker.ready;
+  if (await chiediAlSw(reg.active, 'aggiorna')) { location.reload(); return; }
+  b.disabled = false;
+  versionePronta = false;
+  ultimoControllo = 0;
+  $('#nuova-versione').hidden = true;
+  avvisa('Aggiornamento non riuscito: riprova quando sei connesso.');
+};
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').then(cercaVersione).catch(() => {});
+  const inPrimoPiano = () => { if (document.visibilityState === 'visible') cercaVersione(); };
+  document.addEventListener('visibilitychange', inPrimoPiano);
+  addEventListener('pageshow', e => { if (e.persisted) inPrimoPiano(); });
+  setInterval(inPrimoPiano, 20 * 60 * 1000);
+}
