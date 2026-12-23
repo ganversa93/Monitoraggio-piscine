@@ -25,8 +25,18 @@
   };
   const PRODOTTI = {
     bicarbonato: 'Bicarbonato', phPiu: 'pH più', phMeno: 'pH meno', sale: 'Sale',
-    stabilizzante: 'Stabilizzante', calcio: 'Cloruro di calcio'
+    stabilizzante: 'Stabilizzante', calcio: 'Cloruro di calcio',
+    dicloro: 'Dicloro', tricloro: 'Tricloro', ipocloritoCalcio: 'Ipoclorito di calcio', cloroLiquido: 'Cloro liquido'
   };
+  // Prodotti per la piscina a cloro: % tipica di cloro attivo (da correggere con l'etichetta).
+  const CLORI = {
+    dicloro: { percentuale: 56, unita: 'kg', stabilizzato: true },
+    tricloro: { percentuale: 90, unita: 'kg', stabilizzato: true, lento: true },
+    ipocloritoCalcio: { percentuale: 65, unita: 'kg' },
+    cloroLiquido: { percentuale: 12, unita: 'l' }
+  };
+  const IMPIANTO = { tipo: 'sale', prodotto: 'dicloro', percentuale: 56, prima: 75 };
+  const SHOCK = 10; // cloro libero da raggiungere = 10 volte il combinato
   const PER_ALZARE = {
     alcalinita: 'bicarbonato', ph: 'phPiu', sale: 'sale', cianurico: 'stabilizzante', durezza: 'calcio'
   };
@@ -54,14 +64,15 @@
   const salePpm = v => v == null ? null : pulisci(v <= 20 ? v * 1000 : v);
 
   // misure: numeri (sale già in ppm) o null se non misurate.
-  function calcola(misure, volume, parametri) {
+  function calcola(misure, volume, parametri, impianto) {
+    const I = impianto || IMPIANTO, aCloro = I.tipo === 'cloro';
     const P = parametri || PARAMETRI;
     const m = misure, out = [];
     const c = k => m[k] != null;
     const alcAlta = c('alcalinita') && m.alcalinita > P.alcalinita.max;
 
     for (const id of ['alcalinita', 'ph', 'sale', 'cianurico', 'durezza']) {
-      if (!c(id)) continue;
+      if (!c(id) || (id === 'sale' && aCloro)) continue;
       const v = m[id], p = P[id];
       const stato = v < p.min ? 'basso' : v > p.max ? 'alto' : 'ok';
       const r = { id, valore: v, stato, tipo: 'nessuna', testi: [] };
@@ -99,6 +110,35 @@
       }
     }
 
+    // 1 ppm = 1 g di cloro attivo per m³, diviso per la quota attiva del prodotto.
+    function doseCloro(r, v, comb, combAlto) {
+      const p = P.cloro, prod = CLORI[I.prodotto];
+      const dose = (ppm, perc) => {
+        r.tipo = 'dose'; r.prodotto = I.prodotto; r.unita = prod.unita;
+        const q = ppm * volume / (I.percentuale / 100) / 1000;
+        r.totale = pulisci(q); r.prima = pulisci(q * perc / 100);
+      };
+      r.boost = combAlto || undefined;
+      if (r.ripeti) return; // misure incoerenti: nessuna dose
+      if (r.stato === 'alto') {
+        r.testi.push('Sospendi il cloro e lascialo scendere, poi rimisura.');
+        if (combAlto) r.testi.push('Il cloro combinato è oltre 0,5: quando il libero è rientrato, rimisura e valuta il trattamento shock.');
+        return;
+      }
+      if (combAlto && !prod.lento) {
+        r.shock = true;
+        dose(Math.max(SHOCK * comb, p.obiettivo) - v, 100);
+        r.testi.push('Trattamento shock: il cloro combinato è oltre 0,5. Va fatto con la dose intera, di sera.');
+        r.testi.push('Niente bagno finché il cloro libero non è tornato nei limiti.');
+      } else {
+        if (r.stato === 'basso') dose(p.obiettivo - v, I.prima);
+        if (combAlto) r.testi.push('Il cloro combinato è oltre 0,5: serve un trattamento shock, ma il tricloro si scioglie troppo lentamente. Usa un cloro rapido.');
+        else if (r.stato === 'basso' && prod.lento) r.testi.push('Il tricloro si scioglie lentamente: il cloro salirà poco alla volta.');
+      }
+      if (r.tipo === 'dose' && prod.stabilizzato && c('cianurico') && m.cianurico > P.cianurico.max)
+        r.testi.push('Questo prodotto aggiunge altro acido cianurico, che è già alto: meglio un cloro non stabilizzato.');
+    }
+
     if (c('cloro') || c('cloroTotale')) {
       const p = P.cloro, v = c('cloro') ? m.cloro : null;
       const r = { id: 'cloro', valore: v, stato: 'ok', tipo: 'nessuna', testi: [] };
@@ -115,23 +155,26 @@
           r.ripeti = true;
           r.testi.push('Il cloro totale non può essere minore del libero: ripeti il test.');
         }
-        if (v < p.min) {
+        if (aCloro) {
+          r.stato = v < p.min ? 'basso' : v > p.max ? 'alto' : 'ok';
+          doseCloro(r, v, comb, boost);
+        } else if (v < p.min) {
           r.stato = 'basso';
           r.testi.push('Aumenta le ore di funzionamento o usa BOOST.');
         } else if (v > p.max) {
           r.stato = 'alto';
           r.testi.push('Riduci le ore di funzionamento.');
         }
-        if (boost) {
+        if (boost && !aCloro) {
           r.boost = true;
           r.testi.push((r.stato === 'alto' ? 'Quando il cloro libero è rientrato, usa BOOST: ' : 'Usa BOOST: ')
             + 'il cloro combinato (totale meno libero) è oltre 0,5.');
         }
-        if (r.testi.length) r.tipo = 'consiglio';
+        if (r.testi.length && r.tipo === 'nessuna') r.tipo = 'consiglio';
       }
     }
     return out;
   }
 
-  return { PARAMETRI, VOLUME, NOMI, LIMITI, PRODOTTI, numero, salePpm, calcola };
+  return { PARAMETRI, VOLUME, NOMI, LIMITI, PRODOTTI, CLORI, IMPIANTO, numero, salePpm, calcola };
 });

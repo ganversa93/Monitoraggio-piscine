@@ -2,7 +2,7 @@
 
 Dosi piscina: app statica per calcolare le dosi di una piscina al sale. Nessuna build e nessuna dipendenza: tutti i percorsi sono relativi, quindi la cartella funziona sia alla radice di un repository sia in una sottocartella.
 
-- `calc.js`: parametri iniziali e formule
+- `calc.js`: parametri iniziali e formule, per piscine a sale e a cloro
 - `app.js`, `index.html`, `style.css`: interfaccia
 - `procedure.js`: bozze iniziali delle procedure, poi modificabili dall'app
 - `sw.js`, `manifest.json`: uso offline e installazione

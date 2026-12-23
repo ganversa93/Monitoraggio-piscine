@@ -31,7 +31,7 @@ const PROCEDURE_BASE = [
     'Fai circolare l’acqua, poi rimisura.',
     'Se serve, aggiungi il resto; riaccendi la cella quando il sale è sciolto e nei limiti.',
     'Segna nello storico quanto ne hai aggiunto.'] },
-  { id: 'base-cloro', categoria: 'Cloro', titolo: 'Cloro basso o combinato alto', passi: [
+  { id: 'base-cloro', categoria: 'Cloro', titolo: 'Cloro basso o combinato alto (piscina a sale)', passi: [
     'Misura cloro libero e cloro totale.',
     'Se il totale è minore del libero, ripeti il test.',
     'Controlla pH, sale e acido cianurico.',
@@ -39,6 +39,22 @@ const PROCEDURE_BASE = [
     'Totale meno libero oltre 0,5: usa BOOST.',
     'Se il cloro resta basso, controlla e pulisci la cella seguendo il manuale.',
     'Rimisura prima del bagno: oltre 5 di cloro libero non si entra.'] },
+  { id: 'base-cloro-dose', categoria: 'Cloro', titolo: 'Aggiunta del cloro (piscina a cloro)', passi: [
+    'Misura pH, cloro libero e cloro totale; se il pH è fuori limite, correggilo prima.',
+    'Controlla sull’etichetta la percentuale di cloro attivo e confrontala con le Impostazioni.',
+    'Calcola la dose.',
+    'Avvia la pompa. Nessuno in vasca.',
+    'Dosa il prodotto come indicato sull’etichetta. Non usare mai lo stesso contenitore o dosatore per tipi di cloro diversi.',
+    'Fai circolare l’acqua, poi rimisura.',
+    'Se serve, aggiungi il resto e segna nello storico la quantità usata.'] },
+  { id: 'base-shock', categoria: 'Cloro', titolo: 'Trattamento shock (piscina a cloro)', passi: [
+    'Fallo quando il cloro totale supera il libero di oltre 0,5.',
+    'Controlla che il pH sia nei limiti.',
+    'Usa un cloro a scioglimento rapido, non le pastiglie di tricloro.',
+    'Procedi di sera, con la pompa accesa, il telo tolto e nessuno in vasca.',
+    'Aggiungi la dose intera calcolata, seguendo l’etichetta.',
+    'Lascia accesa la pompa tutta la notte.',
+    'Rimisura: niente bagno finché il cloro libero non è tornato nei limiti.'] },
   { id: 'base-settimana', categoria: 'Manutenzione', titolo: 'Controllo settimanale', passi: [
     'Togli foglie e insetti, svuota il cestello dello skimmer.',
     'Controlla il livello dell’acqua.',

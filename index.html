@@ -41,12 +41,25 @@
   </section>
 
   <section id="vista-procedure" hidden>
+    <p class="aiuto" id="nota-procedure"></p>
     <p class="aiuto">Le procedure già presenti sono bozze: adattale al tuo impianto e ai manuali di pompa e cella.</p>
     <div class="riga-bottoni"><button class="primario" id="nuova-procedura">Aggiungi una procedura</button></div>
     <div id="lista-procedure"></div>
   </section>
 
   <section id="vista-impostazioni" hidden>
+    <form id="form-impianto" novalidate autocomplete="off">
+      <h2>La mia piscina è</h2>
+      <div class="scelta">
+        <label><input type="radio" name="tipo" value="sale"> A sale</label>
+        <label><input type="radio" name="tipo" value="cloro"> A cloro</label>
+      </div>
+      <div id="opzioni-cloro">
+        <div class="campo largo"><label for="i-prodotto">Cloro che usi</label><select id="i-prodotto"></select></div>
+        <div class="campi" id="campi-impianto"></div>
+        <p class="aiuto">Copia la percentuale di cloro attivo dall’etichetta: la dose dipende da questa.</p>
+      </div>
+    </form>
     <form id="form-parametri" novalidate autocomplete="off">
       <h2>Parametri</h2>
       <div id="campi-parametri"></div>

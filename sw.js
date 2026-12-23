@@ -1,6 +1,6 @@
 // Apre l'app dalla cache (subito, anche senza rete) e intanto aggiorna la copia
 // salvata: una nuova versione pubblicata compare all'apertura successiva.
-const CACHE = 'piscina-v1';
+const CACHE = 'piscina-v2';
 const FILE = ['./', 'index.html', 'style.css', 'calc.js', 'procedure.js', 'app.js', 'manifest.json',
   'icone/icona-192.png', 'icone/icona-512.png', 'icone/maschera-512.png', 'icone/apple-180.png'];
 

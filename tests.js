@@ -79,6 +79,28 @@
   const P = JSON.parse(JSON.stringify(C.PARAMETRI)); P.alcalinita.obiettivo = 100;
   test('Parametri modificati', uno({ alcalinita: 40 }, 'alcalinita', 32, P).totale, 3.456);
 
+  // Piscina a cloro
+  const I = (prodotto, percentuale) => ({ tipo: 'cloro', prodotto, percentuale, prima: 75 });
+  const pc = (m, imp) => C.calcola(m, 32, undefined, imp).find(x => x.id === 'cloro');
+  r = pc({ cloro: 0.5 }, I('dicloro', 56));
+  test('A cloro: dicloro 56%, da 0,5 a 2: kg', r.totale, 0.085714);
+  test('… prima dose 75%', r.prima, 0.064286);
+  r = pc({ cloro: 0.5 }, I('cloroLiquido', 12));
+  test('A cloro: liquido 12%: litri', r.totale, 0.4);
+  test('… unità litri', r.unita, 'l');
+  test('A cloro: tricloro 80%: kg', pc({ cloro: 0 }, I('tricloro', 80)).totale, 0.08);
+  test('A cloro: valore nei limiti, nessuna dose', pc({ cloro: 2 }, I('dicloro', 56)).tipo, 'nessuna');
+  test('A cloro: alto, nessuna dose', pc({ cloro: 4 }, I('dicloro', 56)).tipo, 'consiglio');
+  test('A cloro: oltre 5 niente bagno', pc({ cloro: 6 }, I('dicloro', 56)).noBagno, true);
+  r = pc({ cloro: 1, cloroTotale: 2 }, I('ipocloritoCalcio', 60));
+  test('Shock: fino a 10 volte il combinato: kg', r.totale, 0.48);
+  test('Shock: dose intera', r.prima, r.totale);
+  test('Shock mai con tricloro', pc({ cloro: 1.5, cloroTotale: 2.5 }, I('tricloro', 90)).tipo, 'consiglio');
+  test('Combinato alto e libero alto: nessuna dose', pc({ cloro: 4, cloroTotale: 5 }, I('dicloro', 56)).tipo, 'consiglio');
+  test('Totale < libero: nessuna dose', pc({ cloro: 0.5, cloroTotale: 0.2 }, I('dicloro', 56)).tipo, 'consiglio');
+  test('A cloro: il sale è ignorato', C.calcola({ sale: 100 }, 32, undefined, I('dicloro', 56)).length, 0);
+  test('A sale: cloro basso senza dose', cl(0.5).tipo, 'consiglio');
+
   if (nodo) {
     for (const e of esiti) console.log((e.ok ? 'ok   ' : 'ERR  ') + e.nome + (e.ok ? '' : ` — atteso ${e.atteso}, avuto ${e.avuto}`));
     const ko = esiti.filter(e => !e.ok).length;

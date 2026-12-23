@@ -9,7 +9,7 @@ const UNITA = { ph: '' };
 const unita = k => UNITA[k] ?? 'ppm';
 const conUnita = (k, v) => fmt(v, 2) + (unita(k) && ' ' + unita(k));
 const PRODOTTI = { ...Calc.PRODOTTI, acqua: 'Acqua cambiata' };
-const uProd = k => k === 'acqua' ? 'm³' : 'kg';
+const uProd = k => k === 'acqua' ? 'm³' : Calc.CLORI[k]?.unita || 'kg';
 
 /* ── Archivio ─────────────────────────────────────────── */
 const CHIAVE = 'piscina.';
@@ -49,6 +49,10 @@ function erroreParametri(P) {
   return '';
 }
 
+function impiantoValido(i) {
+  return oggetto(i) && ['sale', 'cloro'].includes(i.tipo) && Object.hasOwn(Calc.CLORI, i.prodotto)
+    && ['percentuale', 'prima'].every(k => positivo(i[k]) && i[k] <= 100);
+}
 function dataValida(s) {
   return typeof s === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(s) && !isNaN(new Date(s));
 }
@@ -80,6 +84,15 @@ const nuovoId = () => Date.now().toString(36) + Math.random().toString(36).slice
 let parametri = leggi('parametri', copia(Calc.PARAMETRI), v => !erroreParametri(v));
 let storico = leggi('storico', [], Array.isArray).map(voceValida).filter(Boolean);
 let procedure = leggi('procedure', copia(PROCEDURE_BASE), Array.isArray).map(proceduraValida).filter(Boolean);
+// Una volta sola: aggiunge le bozze per il cloro a chi aveva già modificato le procedure.
+if (!leggi('bozzeCloro', false, v => v === true)) {
+  const nuove = PROCEDURE_BASE.filter(q => ['base-cloro-dose', 'base-shock'].includes(q.id) && !procedure.some(x => x.id === q.id));
+  if (!nuove.length || scrivi('procedure', [...procedure, ...nuove])) {
+    procedure = [...procedure, ...copia(nuove)];
+    scrivi('bozzeCloro', true);
+  }
+}
+let impianto = leggi('impianto', copia(Calc.IMPIANTO), impiantoValido);
 let bozza = leggi('bozza', {}, oggetto);
 
 function salvaStorico(nuovo) {
@@ -131,6 +144,7 @@ function leggiMisure(prefisso) {
   let primoErrore = null, volume = null;
   for (const k of ['volume', ...MISURE]) {
     const input = $('#' + prefisso + k);
+    if (input.closest('.campo').hidden) continue;
     let n = Calc.numero(input.value), errore = '';
     if (Number.isNaN(n)) errore = 'Numero non valido';
     else if (k === 'volume') {
@@ -147,7 +161,10 @@ function leggiMisure(prefisso) {
   if (primoErrore) { primoErrore.focus(); return null; }
   return { volume, misure };
 }
+// Con la piscina a cloro il sale si nasconde, salvo nelle vecchie voci che lo contengono.
+function mostraSale(prefisso, si) { $('#' + prefisso + 'sale').closest('.campo').hidden = !si; }
 function scriviMisure(prefisso, volume, misure) {
+  mostraSale(prefisso, impianto.tipo === 'sale' || misure.sale != null);
   for (const k of ['volume', ...MISURE]) {
     const input = $('#' + prefisso + k);
     let v = k === 'volume' ? volume : misure[k];
@@ -170,8 +187,8 @@ function scala(k, v) {
     <div class="segno" style="left:${pos(v)}%"></div></div>`;
 }
 function quantita(n, u) {
-  if (u === 'kg' && n < 1) return `${fmt(n * 1000, n < 0.01 ? 1 : 0)} g`;
-  return `${fmt(n, u === 'kg' ? 3 : 2)} ${u}`;
+  if (u !== 'm³' && n < 1) return `${fmt(n * 1000, n < 0.01 ? 1 : 0)} ${u === 'l' ? 'ml' : 'g'}`;
+  return `${fmt(n, u === 'm³' ? 2 : 3)} ${u}`;
 }
 function schedaRisultato(r, primo) {
   const p = parametri[r.id];
@@ -183,8 +200,8 @@ function schedaRisultato(r, primo) {
     const cosa = r.tipo === 'dose' ? `Aggiungi ${Calc.PRODOTTI[r.prodotto].replace(/^[A-Z]/, c => c.toLowerCase())}` : 'Cambia una parte dell’acqua';
     const kg = n => r.unita === 'kg' && n < 1 ? `<small>${fmt(n)} kg</small>` : '';
     corpo = `<p><strong>${cosa}</strong></p><div class="dosi">
-      <div><span>${r.tipo === 'dose' ? 'Prima dose' : 'Primo cambio'}</span><b>${quantita(r.prima, r.unita)}</b>${kg(r.prima)}</div>
-      <div class="tot"><span>${r.tipo === 'dose' ? 'Dose totale' : 'Totale da cambiare'}</span><b>${quantita(r.totale, r.unita)}</b>${kg(r.totale)}</div></div>`;
+      <div><span>${r.tipo === 'dose' ? (r.shock ? 'Dose intera' : 'Prima dose') : 'Primo cambio'}</span><b>${quantita(r.prima, r.unita)}</b>${kg(r.prima)}</div>
+      ${r.shock ? '' : `<div class="tot"><span>${r.tipo === 'dose' ? 'Dose totale' : 'Totale da cambiare'}</span><b>${quantita(r.totale, r.unita)}</b>${kg(r.totale)}</div>`}</div>`;
     if (r.tipo === 'acqua' && r.prima < r.totale) corpo += '<p>Al massimo il 20% del volume per volta, poi rimisura.</p>';
   }
   return `<article class="scheda${primo ? ' primo' : ''}">
@@ -201,10 +218,11 @@ function mostraRisultati() {
   const noBagno = risultati.some(r => r.noBagno);
   let h = '<h2>Risultato</h2>';
   if (noBagno) h += '<div class="nota"><strong class="stato alto">Niente bagno: cloro libero oltre 5.</strong></div>';
-  if (interventi.length) h += `<div class="nota"><strong>Correggi una cosa alla volta.</strong> Aggiungi la prima dose, fai circolare l’acqua e rimisura prima di continuare${interventi.length > 1 ? ' o di passare al valore successivo' : ''}.</div>`;
+  if (interventi.length) h += `<div class="nota"><strong>Correggi una cosa alla volta.</strong> Aggiungi la dose indicata, fai circolare l’acqua e rimisura prima di continuare${interventi.length > 1 ? ' o di passare al valore successivo' : ''}.</div>`;
   h += risultati.map(r => schedaRisultato(r, r === interventi[0])).join('');
   if (interventi.length || risultati.some(r => r.tipo === 'consiglio')) h += `<div class="nota"><strong>Sicurezza</strong><ul>
     <li>Non mescolare mai i prodotti tra loro.</li>
+    ${impianto.tipo === 'cloro' ? '<li>Mai unire tipi diversi di cloro, né cloro e pH meno: possono sviluppare gas tossico o esplodere.</li>' : ''}
     <li>Versa i prodotti nell’acqua, mai l’acqua sui prodotti.</li>
     <li>Usa guanti e occhiali.</li>
     <li>Nessuno in vasca durante il trattamento.</li></ul></div>`;
@@ -238,7 +256,7 @@ $('#form-calcolo').addEventListener('submit', e => {
   const l = leggiMisure('c-');
   if (!l) return;
   if (!Object.keys(l.misure).length) { avvisa('Inserisci almeno un valore misurato.'); $('#c-alcalinita').focus(); return; }
-  ultimo = { ...l, risultati: Calc.calcola(l.misure, l.volume, parametri) };
+  ultimo = { ...l, risultati: Calc.calcola(l.misure, l.volume, parametri, impianto) };
   mostraRisultati();
   $('#risultati').focus({ preventScroll: true });
   $('#risultati').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -290,8 +308,11 @@ $('#campi-misura').innerHTML = campiMisure('m-');
 function apriMisura(v, suggeriti = {}) {
   idInModifica = v.id || null;
   $('#titolo-misura').textContent = v.id ? 'Modifica misura' : 'Nuova misura';
-  $('#campi-prodotti').innerHTML = Object.keys(PRODOTTI).map(k => campo('p-', k, `${PRODOTTI[k]} (${uProd(k)})`)).join('');
-  for (const k of Object.keys(PRODOTTI)) {
+  // Solo i prodotti del proprio impianto, più quelli già registrati nella voce.
+  const visibili = Object.keys(PRODOTTI).filter(k => v.prodotti[k]
+    || (k === 'sale' ? impianto.tipo === 'sale' : !Calc.CLORI[k] || (impianto.tipo === 'cloro' && k === impianto.prodotto)));
+  $('#campi-prodotti').innerHTML = visibili.map(k => campo('p-', k, `${PRODOTTI[k]} (${uProd(k)})`)).join('');
+  for (const k of visibili) {
     const input = $('#p-' + k);
     if (v.prodotti[k]) input.value = fmt(v.prodotti[k], 6);
     if (suggeriti[k]) {
@@ -322,7 +343,9 @@ $('#form-misura').addEventListener('submit', e => {
   const prodotti = {};
   let sbagliato = null;
   for (const k of Object.keys(PRODOTTI)) {
-    const input = $('#p-' + k), n = Calc.numero(input.value);
+    const input = $('#p-' + k);
+    if (!input) continue;
+    const n = Calc.numero(input.value);
     segnala(input, Number.isNaN(n) ? 'Numero non valido' : '');
     if (Number.isNaN(n)) sbagliato ||= input;
     else if (n > 0) prodotti[k] = n;
@@ -334,7 +357,7 @@ $('#form-misura').addEventListener('submit', e => {
     return;
   }
   const voce = { id: idInModifica || nuovoId(), data, ...l, prodotti, note };
-  if (!salvaStorico([...storico.filter(v => v.id !== voce.id), voce])) return;
+  if (!salvaStorico([voce, ...storico.filter(v => v.id !== voce.id)])) return;
   navigator.storage?.persist?.().catch(() => {});
   $('#dlg-misura').close();
   vai('storico');
@@ -413,6 +436,7 @@ function salvaProcedure(nuove) {
   return true;
 }
 function mostraProcedure(aperta) {
+  $('#nota-procedure').textContent = impianto.tipo === 'cloro' ? 'La tua piscina è a cloro: salta i passi su cella e sale.' : '';
   $('#lista-procedure').innerHTML = CATEGORIE.map(c => {
     const qui = procedure.filter(q => q.categoria === c);
     return qui.length ? `<h2>${c}</h2>` + qui.map(q => `<details class="scheda"${q.id === aperta ? ' open' : ''}><summary>${esc(q.titolo)}</summary>
@@ -458,13 +482,47 @@ $('#lista-procedure').addEventListener('click', async e => {
 });
 
 /* ── Impostazioni ─────────────────────────────────────── */
+$('#i-prodotto').innerHTML = Object.keys(Calc.CLORI).map(k => `<option value="${k}">${Calc.PRODOTTI[k]}</option>`).join('');
+$('#campi-impianto').innerHTML = campo('i-', 'percentuale', 'Cloro attivo %') + campo('i-', 'prima', 'Prima dose %');
+function mostraImpianto() {
+  for (const r of document.querySelectorAll('[name=tipo]')) r.checked = r.value === impianto.tipo;
+  $('#opzioni-cloro').hidden = impianto.tipo !== 'cloro';
+  $('#i-prodotto').value = impianto.prodotto;
+  for (const k of ['percentuale', 'prima']) { $('#i-' + k).value = fmt(impianto[k]); segnala($('#i-' + k), ''); }
+  $('#nota-cloro').textContent = impianto.tipo === 'cloro'
+    ? 'La dose si calcola con il prodotto scelto in alto.' : 'Nessuna dose: si regola con le ore di funzionamento.';
+  mostraSale('c-', impianto.tipo === 'sale');
+}
+function usaImpianto(i) {
+  if (!scrivi('impianto', i)) return false;
+  impianto = i;
+  mostraImpianto();
+  togliRisultati();
+  return true;
+}
+// Si salva subito a ogni modifica.
+$('#form-impianto').addEventListener('change', e => {
+  const i = { ...impianto }, t = e.target;
+  if (t.name === 'tipo') i.tipo = t.value;
+  else if (t.id === 'i-prodotto') { i.prodotto = t.value; i.percentuale = Calc.CLORI[t.value].percentuale; }
+  else {
+    const n = Calc.numero(t.value), ok = positivo(n) && n <= 100;
+    segnala(t, ok ? '' : 'Da 1 a 100');
+    if (!ok) return;
+    i[t.id.slice(2)] = n;
+  }
+  if (usaImpianto(i)) avvisa('Impostazione salvata.');
+});
+$('#form-impianto').addEventListener('submit', e => { e.preventDefault(); document.activeElement.blur(); });
+
 const ETICHETTE = {
   min: 'OK da', obiettivo: 'Obiettivo', max: 'OK fino a', dose: 'g/m³ per ppm',
   su: 'g/m³ per alzare', giu: 'g/m³ per abbassare', prima: 'Prima dose %'
 };
 $('#campi-parametri').innerHTML = Object.entries(Calc.PARAMETRI).map(([id, p]) =>
   `<fieldset><legend>${Calc.NOMI[id]}${unita(id) && ' (ppm)'}</legend><div class="campi">${Object.keys(p).map(k => campo(`s-${id}-`, k, ETICHETTE[k])).join('')}</div>
-   ${id === 'cloro' ? '<p class="aiuto">Nessuna dose: si regola con le ore di funzionamento.</p>' : ''}</fieldset>`).join('');
+   ${id === 'cloro' ? '<p class="aiuto" id="nota-cloro"></p>' : ''}</fieldset>`).join('');
+mostraImpianto();
 function mostraParametri(P = parametri) {
   for (const id in Calc.PARAMETRI) for (const k in Calc.PARAMETRI[id]) $(`#s-${id}-${k}`).value = fmt(P[id][k], 6);
   $('#errore-parametri').textContent = '';
@@ -493,7 +551,7 @@ $('#ripristina').onclick = async () => {
 };
 
 $('#esporta').onclick = () => {
-  const dati = { app: 'piscina', versione: 1, esportato: new Date().toISOString(), parametri, storico, procedure };
+  const dati = { app: 'piscina', versione: 1, esportato: new Date().toISOString(), impianto, parametri, storico, procedure };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(dati, null, 2)], { type: 'application/json' }));
   a.download = `piscina-${adesso().slice(0, 10)}.json`;
@@ -514,7 +572,7 @@ $('#file').onchange = async e => {
   const proc = Array.isArray(dati.procedure)
     ? [...new Map(dati.procedure.map(proceduraValida).filter(Boolean).map(q => [q.id, q])).values()] : null;
   const scelta = await chiedi(
-    `Il file contiene ${voci.length} misure${scartate ? ` (${scartate} non valide o doppie, ignorate)` : ''}${proc ? ` e ${proc.length} procedure` : ''}. «Unisci» aggiunge i dati a quelli presenti e, per le voci in comune, tiene la versione del file. «Sostituisci» cancella le ${storico.length} misure${proc ? ' e le procedure' : ''} attuali e usa anche i parametri del file.`,
+    `Il file contiene ${voci.length} misure${scartate ? ` (${scartate} non valide o doppie, ignorate)` : ''}${proc ? ` e ${proc.length} procedure` : ''}. «Unisci» aggiunge i dati a quelli presenti e, per le voci in comune, tiene la versione del file. «Sostituisci» cancella le ${storico.length} misure${proc ? ' e le procedure' : ''} attuali e usa anche le impostazioni del file.`,
     [['unisci', 'Unisci', 'primario'], ['sostituisci', 'Sostituisci', 'pericolo']]);
   if (!scelta) return;
   const nuovi = new Set(voci.map(v => v.id));
@@ -524,6 +582,7 @@ $('#file').onchange = async e => {
     const unite = [...procedure.map(q => nel.get(q.id) || q), ...proc.filter(q => !procedure.some(x => x.id === q.id))];
     if (!salvaProcedure(scelta === 'unisci' ? unite : proc)) return;
   }
+  if (scelta === 'sostituisci' && impiantoValido(dati.impianto)) usaImpianto(dati.impianto);
   if (scelta === 'sostituisci' && !erroreParametri(dati.parametri)) usaParametri(dati.parametri, '');
   vai('storico');
   avvisa('Importazione completata.');
@@ -539,7 +598,7 @@ function vai(vista) {
   $('#titolo').textContent = { calcola: 'Dosi piscina', storico: 'Storico', procedure: 'Procedure', impostazioni: 'Impostazioni' }[vista];
   if (vista === 'storico') mostraStorico();
   if (vista === 'procedure') mostraProcedure();
-  if (vista === 'impostazioni') mostraParametri();
+  if (vista === 'impostazioni') { mostraImpianto(); mostraParametri(); }
   scrollTo(0, 0);
 }
 $('nav').onclick = e => { if (e.target.dataset.vista) vai(e.target.dataset.vista); };
