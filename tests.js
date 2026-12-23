@@ -101,6 +101,15 @@
   test('A cloro: il sale è ignorato', C.calcola({ sale: 100 }, 32, undefined, I('dicloro', 56)).length, 0);
   test('A sale: cloro basso senza dose', cl(0.5).tipo, 'consiglio');
 
+  // Volume dall'altezza dell'acqua
+  test('Vasca 6 x 4, acqua 132,5 cm: m³', C.volumeAcqua({ forma: 'rettangolare', a: 6, b: 4 }, 132.5), 31.8);
+  test('Vasca rotonda 4,57, acqua 107 cm: m³', C.volumeAcqua({ forma: 'rotonda', a: 4.57 }, 107), 17.55);
+  test('Vasca ovale 6 x 4, acqua 100 cm: m³', C.volumeAcqua({ forma: 'ovale', a: 6, b: 4 }, 100), 18.85);
+  test('Superficie 24 m², acqua 120 cm: m³', C.volumeAcqua({ forma: 'superficie', a: 24 }, 120), 28.8);
+  test('Vasca senza larghezza: nessun volume', C.volumeAcqua({ forma: 'rettangolare', a: 6, b: null }, 120), null);
+  test('Altezza 1,20 = 120 cm', C.altezzaCm(1.2), 120);
+  test('Altezza 120 = 120 cm', C.altezzaCm(120), 120);
+
   if (nodo) {
     for (const e of esiti) console.log((e.ok ? 'ok   ' : 'ERR  ') + e.nome + (e.ok ? '' : ` — atteso ${e.atteso}, avuto ${e.avuto}`));
     const ko = esiti.filter(e => !e.ok).length;

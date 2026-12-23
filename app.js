@@ -92,6 +92,12 @@ if (!leggi('bozzeCloro', false, v => v === true)) {
     scrivi('bozzeCloro', true);
   }
 }
+// a e b restano null finché l'utente non le inserisce.
+const VASCA = { forma: 'rettangolare', a: null, b: null };
+function vascaValida(v) {
+  return oggetto(v) && Object.hasOwn(Calc.FORME, v.forma) && ['a', 'b'].every(k => v[k] === null || positivo(v[k]));
+}
+let vasca = leggi('vasca', copia(VASCA), vascaValida);
 let impianto = leggi('impianto', copia(Calc.IMPIANTO), impiantoValido);
 let bozza = leggi('bozza', {}, oggetto);
 
@@ -258,15 +264,36 @@ function consigli(risultati) {
 }
 function togliRisultati() { ultimo = null; $('#risultati').innerHTML = ''; }
 
-$('#campi-calcolo').innerHTML = campiMisure('c-');
+$('#campi-calcolo').innerHTML = campo('c-', 'altezza', 'Altezza acqua (cm)', 'oppure in metri: 1,20') + campiMisure('c-');
+if (typeof bozza.altezza === 'string') $('#c-altezza').value = bozza.altezza;
 for (const k of ['volume', ...MISURE]) if (typeof bozza[k] === 'string') $('#c-' + k).value = bozza[k];
 if (bozza.volume == null) $('#c-volume').value = fmt(Calc.VOLUME);
 
+function salvaBozza() {
+  bozza = Object.fromEntries(['altezza', 'volume', ...MISURE].map(k => [k, $('#c-' + k).value]));
+  scrivi('bozza', bozza);
+}
+// Mostra il campo altezza solo se la vasca ha le misure, e aggiorna i m³.
+function volumeDaAltezza() {
+  const input = $('#c-altezza'), pronta = Calc.volumeAcqua(vasca, 100) != null;
+  input.closest('.campo').hidden = !pronta;
+  $('#vai-vasca').hidden = pronta;
+  const n = Calc.numero(input.value);
+  if (!pronta || n === null) { segnala(input, ''); return; }
+  const cm = Calc.altezzaCm(n), ok = cm > 0 && cm <= 500;
+  segnala(input, ok ? '' : 'Altezza non valida');
+  // Con un'altezza sbagliata il volume si svuota: mai calcolare su quello vecchio.
+  $('#c-volume').value = ok ? fmt(Calc.volumeAcqua(vasca, cm), 2) : '';
+  segnala($('#c-volume'), '');
+}
+$('#vai-vasca').onclick = () => { vai('impostazioni'); $('#titolo-vasca').scrollIntoView(); };
+
 $('#form-calcolo').addEventListener('input', e => {
   segnala(e.target, '');
+  if (e.target.id === 'c-altezza') volumeDaAltezza();
+  if (e.target.id === 'c-volume') { $('#c-altezza').value = ''; segnala($('#c-altezza'), ''); }
   togliRisultati(); // mai lasciare dosi che non corrispondono più ai campi
-  bozza = Object.fromEntries(['volume', ...MISURE].map(k => [k, $('#c-' + k).value]));
-  scrivi('bozza', bozza);
+  salvaBozza();
 });
 $('#form-calcolo').addEventListener('submit', e => {
   e.preventDefault();
@@ -281,8 +308,7 @@ $('#form-calcolo').addEventListener('submit', e => {
 });
 $('#svuota').onclick = () => {
   for (const k of MISURE) { $('#c-' + k).value = ''; segnala($('#c-' + k), ''); }
-  bozza = { volume: $('#c-volume').value };
-  scrivi('bozza', bozza);
+  salvaBozza();
   togliRisultati();
 };
 
@@ -533,6 +559,36 @@ $('#form-impianto').addEventListener('change', e => {
 });
 $('#form-impianto').addEventListener('submit', e => { e.preventDefault(); document.activeElement.blur(); });
 
+$('#v-forma').innerHTML = Object.entries(Calc.FORME).map(([k, f]) => `<option value="${k}">${f.nome}</option>`).join('');
+function mostraVasca() {
+  const f = Calc.FORME[vasca.forma];
+  $('#v-forma').value = vasca.forma;
+  $('#campi-vasca').innerHTML = ['a', 'b'].filter(k => f[k]).map(k => campo('v-', k, f[k])).join('');
+  for (const k of ['a', 'b']) if (f[k] && vasca[k]) $('#v-' + k).value = fmt(vasca[k], 6);
+}
+function usaVasca(v) {
+  if (!scrivi('vasca', v)) return false;
+  vasca = v;
+  volumeDaAltezza();
+  salvaBozza();
+  togliRisultati();
+  return true;
+}
+$('#form-vasca').addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'v-forma') {
+    // Le misure di una forma non valgono per un'altra, salvo rettangolare e ovale.
+    const stesse = Calc.FORME[t.value].b && Calc.FORME[vasca.forma].b;
+    if (usaVasca({ ...(stesse ? vasca : VASCA), forma: t.value })) mostraVasca();
+    return;
+  }
+  const n = Calc.numero(t.value), max = vasca.forma === 'superficie' ? 5000 : 100;
+  const ok = n === null || (positivo(n) && n <= max);
+  segnala(t, ok ? '' : vasca.forma === 'superficie' ? 'Numero non valido' : 'In metri, per esempio 4,5');
+  if (ok && usaVasca({ ...vasca, [t.id.slice(2)]: n })) avvisa('Misura della vasca salvata.');
+});
+$('#form-vasca').addEventListener('submit', e => { e.preventDefault(); document.activeElement.blur(); });
+
 const ETICHETTE = {
   min: 'OK da', obiettivo: 'Obiettivo', max: 'OK fino a', dose: 'g/m³ per ppm',
   su: 'g/m³ per alzare', giu: 'g/m³ per abbassare', prima: 'Prima dose %'
@@ -541,6 +597,7 @@ $('#campi-parametri').innerHTML = Object.entries(Calc.PARAMETRI).map(([id, p]) =
   `<fieldset><legend>${Calc.NOMI[id]}${unita(id) && ' (ppm)'}</legend><div class="campi">${Object.keys(p).map(k => campo(`s-${id}-`, k, ETICHETTE[k])).join('')}</div>
    ${id === 'cloro' ? '<p class="aiuto" id="nota-cloro"></p>' : ''}</fieldset>`).join('');
 mostraImpianto();
+volumeDaAltezza();
 function mostraParametri(P = parametri) {
   for (const id in Calc.PARAMETRI) for (const k in Calc.PARAMETRI[id]) $(`#s-${id}-${k}`).value = fmt(P[id][k], 6);
   $('#errore-parametri').textContent = '';
@@ -569,7 +626,7 @@ $('#ripristina').onclick = async () => {
 };
 
 $('#esporta').onclick = () => {
-  const dati = { app: 'piscina', versione: 1, esportato: new Date().toISOString(), impianto, parametri, storico, procedure };
+  const dati = { app: 'piscina', versione: 1, esportato: new Date().toISOString(), impianto, vasca, parametri, storico, procedure };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(dati, null, 2)], { type: 'application/json' }));
   a.download = `piscina-${adesso().slice(0, 10)}.json`;
@@ -600,6 +657,7 @@ $('#file').onchange = async e => {
     const unite = [...procedure.map(q => nel.get(q.id) || q), ...proc.filter(q => !procedure.some(x => x.id === q.id))];
     if (!salvaProcedure(scelta === 'unisci' ? unite : proc)) return;
   }
+  if (scelta === 'sostituisci' && vascaValida(dati.vasca)) usaVasca(dati.vasca);
   if (scelta === 'sostituisci' && impiantoValido(dati.impianto)) usaImpianto(dati.impianto);
   if (scelta === 'sostituisci' && !erroreParametri(dati.parametri)) usaParametri(dati.parametri, '');
   vai('storico');
@@ -616,7 +674,7 @@ function vai(vista) {
   $('#titolo').textContent = { calcola: 'Dosi piscina', storico: 'Storico', procedure: 'Procedure', impostazioni: 'Impostazioni' }[vista];
   if (vista === 'storico') mostraStorico();
   if (vista === 'procedure') mostraProcedure();
-  if (vista === 'impostazioni') { mostraImpianto(); mostraParametri(); }
+  if (vista === 'impostazioni') { mostraImpianto(); mostraVasca(); mostraParametri(); }
   scrollTo(0, 0);
 }
 $('nav').onclick = e => { if (e.target.dataset.vista) vai(e.target.dataset.vista); };

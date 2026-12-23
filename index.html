@@ -19,6 +19,7 @@
   <section id="vista-calcola">
     <form id="form-calcolo" novalidate autocomplete="off">
       <p class="aiuto">Inserisci solo i valori che hai misurato.</p>
+      <button type="button" class="testo" id="vai-vasca">Calcola i m³ dall’altezza dell’acqua</button>
       <div class="campi" id="campi-calcolo"></div>
       <div class="riga-bottoni">
         <button class="primario" type="submit">Calcola le dosi</button>
@@ -59,6 +60,13 @@
         <div class="campi" id="campi-impianto"></div>
         <p class="aiuto">Copia la percentuale di cloro attivo dall’etichetta: la dose dipende da questa.</p>
       </div>
+    </form>
+    <form id="form-vasca" novalidate autocomplete="off">
+      <h2 id="titolo-vasca">Misure della vasca</h2>
+      <p class="aiuto">Servono per calcolare i m³ dall’altezza dell’acqua. Usa le misure interne.</p>
+      <div class="campo largo"><label for="v-forma">Forma</label><select id="v-forma"></select></div>
+      <div class="campi" id="campi-vasca"></div>
+      <p class="aiuto">Se il fondo è inclinato, in Calcola inserisci l’altezza media: (punto più basso + punto più alto) diviso 2.</p>
     </form>
     <form id="form-parametri" novalidate autocomplete="off">
       <h2>Parametri</h2>

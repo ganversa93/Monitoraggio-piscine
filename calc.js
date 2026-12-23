@@ -63,6 +63,22 @@
 
   const salePpm = v => v == null ? null : pulisci(v <= 20 ? v * 1000 : v);
 
+  // Forme della vasca: a e b in metri (per «superficie», a è in m²).
+  const FORME = {
+    rettangolare: { nome: 'Rettangolare', a: 'Lunghezza (m)', b: 'Larghezza (m)', area: (a, b) => a * b },
+    rotonda: { nome: 'Rotonda', a: 'Diametro (m)', area: a => Math.PI * a * a / 4 },
+    ovale: { nome: 'Ovale', a: 'Lunghezza (m)', b: 'Larghezza (m)', area: (a, b) => Math.PI * a * b / 4 },
+    superficie: { nome: 'Altra forma', a: 'Superficie (m²)', area: a => a }
+  };
+  // Altezza in cm, oppure in metri fino a 5 (1,20 = 120).
+  const altezzaCm = v => v == null ? null : pulisci(v <= 5 ? v * 100 : v);
+  // m³ arrotondati a due decimali; null se mancano le misure della vasca.
+  function volumeAcqua(vasca, cm) {
+    const f = FORME[vasca.forma];
+    if (!f || !(vasca.a > 0) || (f.b && !(vasca.b > 0))) return null;
+    return Math.round(pulisci(f.area(vasca.a, vasca.b) * cm / 100) * 100) / 100;
+  }
+
   // misure: numeri (sale già in ppm) o null se non misurate.
   function calcola(misure, volume, parametri, impianto) {
     const I = impianto || IMPIANTO, aCloro = I.tipo === 'cloro';
@@ -176,5 +192,5 @@
     return out;
   }
 
-  return { PARAMETRI, VOLUME, NOMI, LIMITI, PRODOTTI, CLORI, IMPIANTO, numero, salePpm, calcola };
+  return { PARAMETRI, VOLUME, NOMI, LIMITI, PRODOTTI, CLORI, IMPIANTO, numero, salePpm, FORME, altezzaCm, volumeAcqua, calcola };
 });
